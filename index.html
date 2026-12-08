@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Zombie Tycoon — Stack Kills, Not Money</title>
+<meta name="description" content="A zombie tycoon idle game: tap to shoot, stack kills in a pile, spend the pile on weapon powerups and auto defenses.">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b120c;color:#e8f5e3;touch-action:manipulation;overscroll-behavior:none}
+  .wrap{width:min(560px,100%);margin:0 auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom));height:100dvh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:8px}
+  h1{font-size:19px;margin:0;letter-spacing:.3px;white-space:nowrap}
+  h1 .z{color:#8ee06a}
+  .mute{margin-left:auto;background:#16241a;color:#cfe8c2;border:1px solid #2c4a33;border-radius:10px;padding:6px 10px;font-size:15px;cursor:pointer}
+  .stats{display:flex;gap:6px;margin:7px 0 6px}
+  .stat{flex:1;background:#121f15;border:1px solid #27402e;border-radius:12px;padding:5px 6px;text-align:center;min-width:0}
+  .stat small{display:block;font-size:9px;letter-spacing:1px;color:#8fb583;font-weight:800}
+  .stat b{font-size:17px;white-space:nowrap}
+  .stat.stack b{color:#b6ff8f}
+  #scene{width:100%;height:248px;border:2px solid #27402e;border-radius:14px;background:#0e1a12;display:block;touch-action:none}
+  .bar{display:flex;align-items:center;gap:8px;margin:7px 0 6px}
+  #fire{flex:1;background:linear-gradient(180deg,#d93a2b,#a81f12);color:#fff;border:0;border-radius:14px;padding:14px 10px;font-size:19px;font-weight:900;letter-spacing:1px;cursor:pointer;box-shadow:0 4px 0 #5f0f06;touch-action:none;user-select:none;-webkit-user-select:none}
+  #fire:active{transform:translateY(3px);box-shadow:0 1px 0 #5f0f06}
+  .weaponTag{background:#16241a;border:1px solid #2c4a33;border-radius:12px;padding:7px 9px;font-size:12px;line-height:1.25;min-width:118px;text-align:center}
+  .weaponTag b{display:block;font-size:13px;color:#ffd76a}
+  #toast{min-height:17px;font-size:12.5px;color:#cfe8c2;text-align:center;margin:1px 0 5px}
+  #shop{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:2px}
+  .sect{font-size:11px;letter-spacing:1.5px;font-weight:900;color:#8fb583;margin:8px 2px 5px}
+  .row{display:flex;align-items:center;gap:9px;background:#121f15;border:1px solid #27402e;border-radius:13px;padding:8px 9px;margin-bottom:6px}
+  .row .ico{font-size:26px;width:36px;text-align:center;flex:none}
+  .row .mid{flex:1;min-width:0}
+  .row .name{font-weight:800;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .sub{font-size:11.5px;color:#9dbb91}
+  .buy{flex:none;background:linear-gradient(180deg,#5da83c,#3c7a24);color:#fff;border:0;border-radius:11px;padding:9px 10px;font-weight:900;font-size:13px;cursor:pointer;min-width:86px}
+  .buy:disabled{background:#26352a;color:#7d9276;cursor:default}
+  .buy small{display:block;font-weight:700;font-size:10px;opacity:.9}
+  .row.next{border-color:#8a6d1f;background:#1d1d10}
+  .owned{color:#ffd76a;font-weight:800}
+  footer{font-size:11px;color:#6f8a66;text-align:center;margin-top:6px}
+  footer a{color:#9ecbff;text-decoration:none;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🧟 <span class="z">ZOMBIE</span> TYCOON</h1>
+    <button class="mute" id="muteBtn" aria-label="Sound on or off">🔊</button>
+  </header>
+  <div class="stats">
+    <div class="stat stack"><small>💀 KILLS STACKED</small><b id="stStack">0</b></div>
+    <div class="stat"><small>PER SEC</small><b id="stRate">0</b></div>
+    <div class="stat"><small>THREAT LV</small><b id="stThreat">1</b></div>
+    <div class="stat"><small>ALL-TIME</small><b id="stTotal">0</b></div>
+  </div>
+  <canvas id="scene" width="720" height="496"></canvas>
+  <div class="bar">
+    <div class="weaponTag" id="weaponTag"><b>🔫 Rusty Pistol</b><span>5 dmg · hold FIRE</span></div>
+    <button id="fire">🔥 FIRE</button>
+  </div>
+  <div id="toast">Tap a zombie or hold FIRE. Kills stack in the pile — spend the pile on powerups.</div>
+  <div id="shop"></div>
+  <footer>Stack kills, not money. · <a href="https://orlandochaidez.com/">← games &amp; stuff</a></footer>
+</div>
+<script>
+'use strict';
+/* ============ DATA ============ */
+const WEAPONS=[
+ {name:'Rusty Pistol',ico:'🔫',dmg:5,rate:2.5,cost:0,splash:0,desc:'It jams sometimes. It has not jammed yet.'},
+ {name:'Pump Shotgun',ico:'💥',dmg:15,rate:1.2,cost:40,splash:0,desc:'Close-up problem solver.'},
+ {name:'SMG',ico:'🔥',dmg:8,rate:7,cost:180,splash:0,desc:'Brrrt. Accuracy sold separately.'},
+ {name:'Assault Rifle',ico:'🎯',dmg:17,rate:5.5,cost:650,splash:0,desc:'The reliable one.'},
+ {name:'Sniper Rifle',ico:'🔭',dmg:95,rate:0.85,cost:2200,splash:0,crit:0.35,desc:'One tap, one head gone. Extra headshots.'},
+ {name:'Minigun',ico:'🌀',dmg:14,rate:14,cost:7500,splash:0,desc:'It spins up. So does the pile.'},
+ {name:'Grenade Launcher',ico:'🧨',dmg:170,rate:1.1,cost:24000,splash:70,desc:'Splash damage. Crowds hate it.'},
+ {name:'Railgun',ico:'⚡',dmg:450,rate:0.9,cost:80000,splash:0,pierce:true,desc:'Shoots through the whole line.'},
+ {name:'Plasma Cannon',ico:'🔮',dmg:280,rate:4,cost:260000,splash:55,desc:'Melts zombies into green soup.'},
+ {name:'Orbital Strike',ico:'🛰️',dmg:1600,rate:0.55,cost:900000,splash:130,desc:'Death from above. The pile approves.'},
+];
+const DEFENSES=[
+ {name:'Spike Barricade',ico:'🪵',dps:2,cost:30,desc:'Pointy sticks. Classic.'},
+ {name:'Guard Dog',ico:'🐕',dps:6,cost:120,desc:'Good boy. Bad for zombies.'},
+ {name:'Survivor w/ Rifle',ico:'🧍',dps:18,cost:500,desc:'Pays rent in headshots.'},
+ {name:'Auto Turret',ico:'🤖',dps:55,cost:1800,desc:'Never sleeps. Never misses rent.'},
+ {name:'Combat Drone',ico:'🛸',dps:160,cost:6000,desc:'Buzzes. Stings. Stacks.'},
+ {name:'Mortar Team',ico:'💣',dps:480,cost:20000,desc:'Lobbing justice over the fence.'},
+ {name:'Tesla Coil',ico:'🌩️',dps:1400,cost:70000,desc:'Zaps the whole front row.'},
+ {name:'Killdozer',ico:'🚜',dps:4200,cost:240000,desc:'It does not stop. Ever.'},
+];
+const RANKS=[[0,'Rookie'],[50,'Zombie Popper'],[250,'Pile Builder'],[1000,'Undead Landlord'],[5000,'Tycoon of the Dead'],[25000,'Lord of the Pile'],[100000,'Mt. Killmore Owner'],[500000,'Extinction Event']];
+const PILE_TIERS=[[0,'a few bodies'],[25,'a pile'],[150,'a mound'],[800,'a hill'],[4000,'a mountain'],[20000,'Mt. Killmore'],[100000,'a whole range']];
+
+/* ============ STATE ============ */
+const SAVE_KEY='zombie-tycoon-v1';
+let S={stack:0,total:0,weapon:0,defs:DEFENSES.map(()=>0),baseHp:100,muted:false,bestCombo:0,lastSeen:Date.now()};
+try{const raw=localStorage.getItem(SAVE_KEY);if(raw){const p=JSON.parse(raw);if(p&&typeof p==='object')S=Object.assign(S,p);}}catch(e){}
+if(!Array.isArray(S.defs)||S.defs.length!==DEFENSES.length)S.defs=DEFENSES.map(()=>0);
+let zombies=[],floaters=[],particles=[],tracers=[];
+let spawnTimer=0.4,fireCooldown=0,firing=false,combo=0,comboTimer=0,shake=0,muzzle=0,saveTimer=0,shopTimer=0,toastTimer=0,timeNow=0;
+const W=720,H=496,GROUND=408,BASE_X=150;
+function save(){S.lastSeen=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}}
+function threat(){return 1+Math.floor(S.total/25);}
+function zombieHpBase(){return 10*Math.pow(1.16,threat()-1);}
+function killReward(){return Math.max(1,Math.round(1.6*Math.pow(threat(),1.3)));}
+function autoDps(){return DEFENSES.reduce((a,d,i)=>a+d.dps*S.defs[i],0);}
+function defCost(i){return Math.ceil(DEFENSES[i].cost*Math.pow(1.15,S.defs[i]));}
+function rank(){let r=RANKS[0][1];for(const t of RANKS)if(S.total>=t[0])r=t[1];return r;}
+function pileTier(){let r=PILE_TIERS[0][1];for(const t of PILE_TIERS)if(S.stack>=t[0])r=t[1];return r;}
+function fmt(n){n=Math.floor(n);if(n<1000)return ''+n;const u=['K','M','B','T','Qa','Qi'];let i=-1;while(n>=1000&&i<u.length-1){n/=1000;i++;}return parseFloat(n>=100?n.toFixed(0):n>=10?n.toFixed(1):n.toFixed(2))+u[i];}
+
+/* ============ AUDIO (synth, no files) ============ */
+let AC=null;
+function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC;}
+function beep(freq,dur,type,vol,slide){if(S.muted)return;const ac=audio();if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type||'square';o.frequency.setValueAtTime(freq,ac.currentTime);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,freq+slide),ac.currentTime+dur);g.gain.setValueAtTime(vol||0.05,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+dur);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+dur);}
+function noiseBurst(dur,vol){if(S.muted)return;const ac=audio();if(!ac)return;const len=Math.floor(ac.sampleRate*dur),buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);const src=ac.createBufferSource();src.buffer=buf;const g=ac.createGain();g.gain.value=vol||0.08;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;src.connect(f);f.connect(g);g.connect(ac.destination);src.start();}
+function sfxShot(){noiseBurst(0.07,0.06);}
+function sfxKill(){beep(160,0.12,'triangle',0.06,-90);}
+function sfxCrit(){beep(880,0.09,'square',0.05,500);}
+function sfxBuy(){beep(660,0.08,'square',0.05);setTimeout(()=>beep(990,0.1,'square',0.05),70);}
+function sfxBite(){beep(90,0.18,'sawtooth',0.07,-40);}
+
+/* ============ ZOMBIES ============ */
+function spawnZombie(forceType){
+  const roll=Math.random();
+  let type=forceType||(roll<0.02?'golden':roll<0.14?'brute':roll<0.38?'runner':'walker');
+  const base=zombieHpBase();
+  const conf={walker:{hp:1,speed:15,size:1,reward:1},runner:{hp:0.55,speed:36,size:0.92,reward:1.4},brute:{hp:6,speed:9,size:1.45,reward:8},golden:{hp:2,speed:27,size:1,reward:25}}[type];
+  const z={type:type,x:W+40+Math.random()*60,y:GROUND,hp:base*conf.hp,maxHp:base*conf.hp,speed:conf.speed*(0.85+Math.random()*0.3),size:conf.size,rewardMul:conf.reward,wob:Math.random()*6.28,flash:0,dead:false};
+  zombies.push(z);return z;
+}
+function frontZombie(){let best=null;for(const z of zombies)if(!z.dead&&(!best||z.x<best.x))best=z;return best;}
+function addFloater(x,y,text,color,big){floaters.push({x:x,y:y,text:text,color:color||'#fff',life:0.9,big:!!big});}
+function goo(x,y,n,color){for(let i=0;i<(n||8);i++)particles.push({x:x,y:y,vx:(Math.random()-0.5)*220,vy:-Math.random()*200-40,life:0.5+Math.random()*0.4,color:color||'#7ed957',r:2+Math.random()*3});}
+function toast(msg){const el=document.getElementById('toast');if(el)el.textContent=msg;toastTimer=4;}
+function killZombie(z){
+  if(z.dead)return;z.dead=true;
+  const gain=Math.max(1,Math.round(killReward()*z.rewardMul));
+  S.stack+=gain;S.total+=1;
+  combo++;comboTimer=2.5;if(combo>S.bestCombo)S.bestCombo=combo;
+  let bonus=0;
+  if(combo>0&&combo%10===0){bonus=Math.floor(combo/2)*killReward();S.stack+=bonus;addFloater(z.x,z.y-120,'COMBO x'+combo+' +'+fmt(bonus),'#ffd76a',true);}
+  addFloater(z.x,z.y-86,'+'+fmt(gain)+' 💀',z.type==='golden'?'#ffd700':'#b6ff8f',z.type!=='walker');
+  goo(z.x,z.y-50,z.type==='brute'?20:10,z.type==='golden'?'#ffd700':'#7ed957');
+  if(z.type==='golden')toast('🌟 GOLDEN ZOMBIE down! +'+fmt(gain)+' kills stacked!');
+  sfxKill();
+}
+function damageZombie(z,dmg,crit){
+  if(!z||z.dead)return;
+  z.hp-=dmg;z.flash=0.08;
+  addFloater(z.x+(Math.random()-0.5)*24,z.y-96,fmt(dmg)+(crit?' HEADSHOT!':''),crit?'#ffd76a':'#ffffff',crit);
+  if(z.hp<=0)killZombie(z);
+}
+function shoot(target){
+  const wpn=WEAPONS[S.weapon];
+  if(fireCooldown>0)return false;
+  const z=target&&!target.dead?target:frontZombie();
+  fireCooldown=1/wpn.rate;muzzle=0.06;sfxShot();
+  if(!z){tracers.push({x1:BASE_X+34,y1:GROUND-64,x2:W-30,y2:GROUND-70-Math.random()*40,life:0.07,color:'#ffe9a0'});return true;}
+  const crit=Math.random()<(wpn.crit||0.1);
+  const dmg=wpn.dmg*(crit?3:1)*(0.9+Math.random()*0.2);
+  if(crit)sfxCrit();
+  tracers.push({x1:BASE_X+34,y1:GROUND-64,x2:z.x,y2:z.y-58*z.size,life:0.07,color:wpn.name==='Railgun'?'#7df9ff':'#ffe9a0'});
+  if(wpn.pierce){for(const o of zombies.slice())if(!o.dead)damageZombie(o,dmg,crit);}
+  else if(wpn.splash>0){for(const o of zombies.slice())if(!o.dead&&Math.abs(o.x-z.x)<=wpn.splash)damageZombie(o,o===z?dmg:dmg*0.6,crit&&o===z);goo(z.x,z.y-40,14,'#ffb347');shake=Math.max(shake,3);}
+  else damageZombie(z,dmg,crit);
+  return true;
+}
+function buyWeapon(){
+  const next=WEAPONS[S.weapon+1];if(!next)return false;
+  if(S.stack<next.cost){toast('Need '+fmt(next.cost)+' stacked kills for the '+next.name+'. Keep stacking!');return false;}
+  S.stack-=next.cost;S.weapon++;sfxBuy();save();renderShop();updateStats();
+  toast(next.ico+' '+next.name+' equipped! '+next.desc);
+  return true;
+}
+function buyDefense(i){
+  const cost=defCost(i);
+  if(S.stack<cost){toast('Need '+fmt(cost)+' stacked kills for '+DEFENSES[i].name+'.');return false;}
+  S.stack-=cost;S.defs[i]++;sfxBuy();save();renderShop();updateStats();
+  toast(DEFENSES[i].ico+' '+DEFENSES[i].name+' online! +'+fmt(DEFENSES[i].dps)+' auto dmg/sec.');
+  return true;
+}
+function overrun(){
+  const lost=Math.floor(S.stack*0.15);S.stack-=lost;S.baseHp=100;shake=8;
+  toast('🚨 OVERRUN! The horde ate '+fmt(lost)+' kills from the pile. Barricade rebuilt.');
+  sfxBite();
+}
+function tick(dt){
+  timeNow+=dt;
+  fireCooldown=Math.max(0,fireCooldown-dt);
+  if(firing)shoot(null);
+  spawnTimer-=dt;
+  const interval=Math.max(0.65,1.7-threat()*0.03);
+  if(spawnTimer<=0&&zombies.filter(z=>!z.dead).length<26){spawnZombie();spawnTimer=interval*(0.7+Math.random()*0.6);}
+  const dps=autoDps();
+  if(dps>0){const z=frontZombie();if(z){z.hp-=dps*dt;z.flash=Math.max(z.flash,0.03);if(Math.random()<dt*6)tracers.push({x1:BASE_X+10,y1:GROUND-110,x2:z.x,y2:z.y-58*z.size,life:0.06,color:'#9fe870'});if(z.hp<=0)killZombie(z);}}
+  for(const z of zombies){
+    if(z.dead)continue;
+    z.x-=z.speed*dt;z.wob+=dt*7;z.flash=Math.max(0,z.flash-dt);
+    if(z.x<=BASE_X+26){
+      z.dead=true;
+      const eaten=Math.min(S.stack,Math.round(killReward()*2));
+      S.stack-=eaten;S.baseHp-=Math.max(4,threat()*1.2);shake=Math.max(shake,4);sfxBite();
+      addFloater(BASE_X+40,GROUND-120,'-'+fmt(eaten)+' eaten!','#ff8a7a',true);
+      goo(BASE_X+30,GROUND-50,12,'#ff8a7a');
+      if(S.baseHp<=0)overrun();
+    }
+  }
+  zombies=zombies.filter(z=>!z.dead);
+  comboTimer-=dt;if(comboTimer<=0)combo=0;
+  S.baseHp=Math.min(100,S.baseHp+dt*1.2);
+  for(const f of floaters){f.y-=42*dt;f.life-=dt;}
+  floaters=floaters.filter(f=>f.life>0);
+  for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=620*dt;p.life-=dt;}
+  particles=particles.filter(p=>p.life>0);
+  for(const t of tracers)t.life-=dt;
+  tracers=tracers.filter(t=>t.life>0);
+  muzzle=Math.max(0,muzzle-dt);shake=Math.max(0,shake-dt*14);
+  toastTimer-=dt;
+  saveTimer+=dt;if(saveTimer>4){saveTimer=0;save();}
+  shopTimer+=dt;if(shopTimer>0.6){shopTimer=0;updateStats();refreshBuyButtons();}
+}
+
+/* ============ DRAW ============ */
+const cv=document.getElementById('scene'),ctx=cv.getContext('2d');
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function drawPile(){
+  const lvl=Math.min(1,Math.log10(S.stack+1)/5.2);
+  const pw=54+lvl*120,ph=12+lvl*86,cx=64;
+  ctx.fillStyle='#3a4a35';
+  ctx.beginPath();ctx.moveTo(cx-pw/2,GROUND+16);ctx.quadraticCurveTo(cx,GROUND+16-ph*2,cx+pw/2,GROUND+16);ctx.closePath();ctx.fill();
+  const skulls=Math.min(46,Math.floor(4+lvl*44));
+  ctx.font='15px serif';ctx.textAlign='center';
+  for(let i=0;i<skulls;i++){
+    const t=(i*0.618)%1,row=Math.floor(i/8),spread=pw*(1-row*0.13);
+    const x=cx-spread/2+t*spread,y=GROUND+8-row*13-(t*8);
+    ctx.fillText(i%5===0?'🦴':'💀',x,y);
+  }
+  ctx.fillStyle='#cfe8c2';ctx.font='bold 15px system-ui';
+  ctx.fillText('💀 '+fmt(S.stack),cx,GROUND+38);
+  ctx.fillStyle='#8fb583';ctx.font='11px system-ui';
+  ctx.fillText(pileTier(),cx,GROUND+54);
+}
+function drawBase(){
+  ctx.fillStyle='#5b4632';ctx.fillRect(BASE_X-6,GROUND-86,16,86);
+  ctx.fillStyle='#7a5f42';for(let i=0;i<4;i++)ctx.fillRect(BASE_X-14,GROUND-80+i*20,32,9);
+  ctx.fillStyle='#2c4a33';ctx.fillRect(BASE_X-16,GROUND+2,120,8);
+  ctx.fillStyle='#20301f';ctx.fillRect(BASE_X-16,GROUND-102,120,9);
+  ctx.fillStyle=S.baseHp>35?'#7ed957':'#ff5a4a';ctx.fillRect(BASE_X-15,GROUND-101,118*Math.max(0,S.baseHp)/100,7);
+  ctx.fillStyle='#cfe8c2';ctx.font='bold 11px system-ui';ctx.textAlign='left';
+  ctx.fillText('BARRICADE',BASE_X-14,GROUND-108);
+  const bob=Math.sin(timeNow*3)*2;
+  ctx.font='40px serif';ctx.textAlign='center';
+  ctx.fillText('🧍',BASE_X-34,GROUND-34+bob);
+  ctx.font='26px serif';
+  ctx.fillText(WEAPONS[S.weapon].ico,BASE_X+2,GROUND-52+bob);
+  if(muzzle>0){ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(BASE_X+38,GROUND-64+bob,11,0,6.29);ctx.fill();}
+  const icons=DEFENSES.filter((d,i)=>S.defs[i]>0);
+  ctx.font='19px serif';
+  icons.slice(0,6).forEach((d,i)=>ctx.fillText(d.ico,34+i*30,44));
+  if(icons.length) {ctx.fillStyle='#8fb583';ctx.font='bold 10px system-ui';ctx.textAlign='left';ctx.fillText('DEFENSES',26,24);}
+}
+function drawZombie(z){
+  const s=z.size,bob=Math.abs(Math.sin(z.wob))*4,lean=z.type==='runner'?0.22:0.1;
+  const skin=z.flash>0?'#ffffff':z.type==='golden'?'#ffd700':z.type==='brute'?'#5f8f4e':'#7fae5f';
+  const shirt=z.type==='golden'?'#b8860b':z.type==='brute'?'#5a2d6e':z.type==='runner'?'#8a3324':'#3e5a6e';
+  ctx.save();ctx.translate(z.x,z.y-bob);ctx.rotate(-lean*0.35);
+  ctx.strokeStyle=skin;ctx.lineWidth=7*s;ctx.lineCap='round';
+  const step=Math.sin(z.wob)*10*s;
+  ctx.beginPath();ctx.moveTo(0,-34*s);ctx.lineTo(-8*s+step,0);ctx.moveTo(0,-34*s);ctx.lineTo(8*s-step,0);ctx.stroke();
+  ctx.fillStyle=shirt;rr(-15*s,-72*s,30*s,42*s,8*s);ctx.fill();
+  ctx.strokeStyle=skin;ctx.lineWidth=6*s;
+  ctx.beginPath();ctx.moveTo(-8*s,-62*s);ctx.lineTo(-30*s,-54*s+Math.sin(z.wob)*3);ctx.moveTo(8*s,-62*s);ctx.lineTo(-26*s,-44*s-Math.sin(z.wob)*3);ctx.stroke();
+  ctx.fillStyle=skin;ctx.beginPath();ctx.arc(-4*s,-84*s,14*s,0,6.29);ctx.fill();
+  ctx.fillStyle=z.type==='runner'||z.type==='brute'?'#ff3b30':'#1c2b1a';
+  ctx.beginPath();ctx.arc(-11*s,-86*s,2.6*s,0,6.29);ctx.arc(-2*s,-87*s,2.6*s,0,6.29);ctx.fill();
+  ctx.strokeStyle='#1c2b1a';ctx.lineWidth=2*s;
+  ctx.beginPath();ctx.moveTo(-14*s,-76*s);ctx.lineTo(-4*s,-74*s);ctx.stroke();
+  ctx.restore();
+  if(z.hp<z.maxHp){
+    const w=44*s;ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(z.x-w/2,z.y-112*s,w,6);
+    ctx.fillStyle=z.type==='golden'?'#ffd700':'#7ed957';ctx.fillRect(z.x-w/2,z.y-112*s,w*Math.max(0,z.hp/z.maxHp),6);
+  }
+  if(z.type==='golden'){ctx.font='18px serif';ctx.textAlign='center';ctx.fillText('🌟',z.x,z.y-118*s);}
+}
+function draw(){
+  ctx.save();
+  if(shake>0)ctx.translate((Math.random()-0.5)*shake,(Math.random()-0.5)*shake);
+  const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#0d1f16');sky.addColorStop(0.7,'#16281a');sky.addColorStop(1,'#1d2b1a');
+  ctx.fillStyle=sky;ctx.fillRect(-10,-10,W+20,H+20);
+  ctx.fillStyle='#f4f1d6';ctx.beginPath();ctx.arc(648,58,27,0,6.29);ctx.fill();
+  ctx.fillStyle='#0d1f16';ctx.beginPath();ctx.arc(636,50,23,0,6.29);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.7)';
+  for(let i=0;i<26;i++){const x=(i*137)%W,y=(i*53)%150;ctx.fillRect(x,y,2,2);}
+  ctx.fillStyle='#24351f';ctx.fillRect(-10,GROUND+14,W+20,H-GROUND);
+  ctx.fillStyle='#31492a';ctx.fillRect(-10,GROUND+14,W+20,5);
+  ctx.strokeStyle='rgba(0,0,0,.35)';ctx.lineWidth=3;
+  for(let x=190;x<W;x+=64){ctx.beginPath();ctx.moveTo(x,GROUND+18);ctx.lineTo(x-14,H);ctx.stroke();}
+  drawPile();drawBase();
+  const sorted=zombies.slice().sort((a,b)=>b.x-a.x);
+  for(const z of sorted)drawZombie(z);
+  for(const t of tracers){ctx.strokeStyle=t.color;ctx.globalAlpha=Math.max(0,t.life/0.07);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(t.x1,t.y1);ctx.lineTo(t.x2,t.y2);ctx.stroke();ctx.globalAlpha=1;}
+  for(const p of particles){ctx.fillStyle=p.color;ctx.globalAlpha=Math.min(1,p.life*2);ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.29);ctx.fill();ctx.globalAlpha=1;}
+  ctx.textAlign='center';
+  for(const f of floaters){ctx.globalAlpha=Math.min(1,f.life*1.6);ctx.fillStyle=f.color;ctx.font=(f.big?'900 21px':'800 15px')+' system-ui';ctx.fillText(f.text,Math.max(50,Math.min(W-50,f.x)),f.y);ctx.globalAlpha=1;}
+  if(combo>=3){ctx.fillStyle='#ffd76a';ctx.font='900 24px system-ui';ctx.textAlign='right';ctx.fillText('COMBO x'+combo,W-16,38);}
+  ctx.fillStyle='#cfe8c2';ctx.font='bold 13px system-ui';ctx.textAlign='right';
+  ctx.fillText(rank()+' · Threat Lv '+threat(),W-16,H-12);
+  ctx.restore();
+}
+
+/* ============ UI ============ */
+function killsPerSec(){
+  const dps=autoDps();if(dps<=0)return 0;
+  return dps/zombieHpBase()*killReward();
+}
+function updateStats(){
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
+  set('stStack',fmt(S.stack));set('stTotal',fmt(S.total));set('stThreat',threat());
+  const kps=killsPerSec();set('stRate',kps>=10?fmt(kps):kps.toFixed(1));
+  const wpn=WEAPONS[S.weapon];
+  const tag=document.getElementById('weaponTag');
+  if(tag)tag.innerHTML='<b>'+wpn.ico+' '+wpn.name+'</b><span>'+fmt(wpn.dmg)+' dmg · '+wpn.rate+'/sec</span>';
+  const mb=document.getElementById('muteBtn');if(mb)mb.textContent=S.muted?'🔇':'🔊';
+}
+function renderShop(){
+  const shop=document.getElementById('shop');if(!shop)return;
+  let html='<div class="sect">🔫 WEAPON POWERUP</div>';
+  const next=WEAPONS[S.weapon+1];
+  if(next){
+    html+='<div class="row next"><div class="ico">'+next.ico+'</div><div class="mid"><div class="name">'+next.name+'</div><div class="sub">'+fmt(next.dmg)+' dmg · '+next.rate+'/sec'+(next.splash?' · splash':'')+(next.pierce?' · pierces':'')+' — '+next.desc+'</div></div>'
+      +'<button class="buy" data-buy="weapon" '+(S.stack<next.cost?'disabled':'')+'>💀 '+fmt(next.cost)+'<small>STACKED KILLS</small></button></div>';
+  }else{
+    html+='<div class="row next"><div class="ico">👑</div><div class="mid"><div class="name">MAX WEAPON</div><div class="sub">Orbital Strike. The horde fears the sky.</div></div></div>';
+  }
+  html+='<div class="sect">🏰 AUTO DEFENSES — THEY STACK WHILE YOU CHILL</div>';
+  DEFENSES.forEach((d,i)=>{
+    const cost=defCost(i),owned=S.defs[i];
+    html+='<div class="row"><div class="ico">'+d.ico+'</div><div class="mid"><div class="name">'+d.name+(owned?' <span class="owned">×'+owned+'</span>':'')+'</div><div class="sub">+'+fmt(d.dps)+' auto dmg/sec — '+d.desc+'</div></div>'
+      +'<button class="buy" data-buy="def'+i+'" '+(S.stack<cost?'disabled':'')+'>💀 '+fmt(cost)+'<small>STACKED KILLS</small></button></div>';
+  });
+  shop.innerHTML=html;
+}
+function refreshBuyButtons(){
+  const shop=document.getElementById('shop');if(!shop||!shop.querySelectorAll)return;
+  shop.querySelectorAll('[data-buy]').forEach(btn=>{
+    const k=btn.getAttribute('data-buy');
+    if(k==='weapon'){const n=WEAPONS[S.weapon+1];btn.disabled=!n||S.stack<n.cost;}
+    else{const i=+k.slice(3);btn.disabled=S.stack<defCost(i);}
+  });
+}
+document.getElementById('shop').addEventListener('click',e=>{
+  const btn=e.target&&e.target.closest?e.target.closest('[data-buy]'):null;
+  if(!btn||btn.disabled)return;
+  const k=btn.getAttribute('data-buy');
+  if(k==='weapon')buyWeapon();else buyDefense(+k.slice(3));
+});
+const fireBtn=document.getElementById('fire');
+function pressFire(on){firing=on;if(on){audio();shoot(null);}}
+fireBtn.addEventListener('pointerdown',e=>{e.preventDefault();pressFire(true);});
+['pointerup','pointerleave','pointercancel'].forEach(ev=>fireBtn.addEventListener(ev,()=>pressFire(false)));
+cv.addEventListener('pointerdown',e=>{
+  audio();
+  const r=cv.getBoundingClientRect();
+  const x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
+  let best=null,bd=1e9;
+  for(const z of zombies){if(z.dead)continue;const d=Math.hypot(z.x-x,(z.y-55*z.size)-y);if(d<bd){bd=d;best=z;}}
+  shoot(bd<90?best:null);
+});
+window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();pressFire(true);}});
+window.addEventListener('keyup',e=>{if(e.code==='Space')pressFire(false);});
+document.getElementById('muteBtn').addEventListener('click',()=>{S.muted=!S.muted;save();updateStats();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
+
+/* ============ OFFLINE STACKING ============ */
+(function offline(){
+  const away=Math.min(8*3600,Math.max(0,(Date.now()-(S.lastSeen||Date.now()))/1000));
+  const kps=killsPerSec();
+  if(away>120&&kps>0){
+    const gain=Math.floor(kps*away*0.5);
+    if(gain>0){S.stack+=gain;S.total+=Math.floor(gain/Math.max(1,killReward()));
+      setTimeout(()=>toast('🌙 While you were gone, your defenses stacked +'+fmt(gain)+' kills!'),600);}
+  }
+})();
+
+/* ============ LOOP ============ */
+let lastT=performance.now();
+function frame(now){
+  const dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
+  tick(dt);draw();
+  requestAnimationFrame(frame);
+}
+renderShop();updateStats();
+for(let i=0;i<3;i++){const z=spawnZombie('walker');z.x=430+i*120;}
+requestAnimationFrame(frame);
+
+/* test hooks */
+window.__zt={S:S,WEAPONS:WEAPONS,DEFENSES:DEFENSES,shoot:shoot,buyWeapon:buyWeapon,buyDefense:buyDefense,
+  spawnZombie:spawnZombie,tick:tick,threat:threat,autoDps:autoDps,defCost:defCost,killReward:killReward,
+  zombies:()=>zombies,fmt:fmt,
+  reset:()=>{S.stack=0;S.total=0;S.weapon=0;S.defs=DEFENSES.map(()=>0);S.baseHp=100;zombies=[];combo=0;fireCooldown=0;firing=false;save();renderShop();updateStats();}};
+</script>
+</body>
+</html>
